@@ -1,0 +1,389 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMINISTRATOR
+  FACULTY
+  STUDENT
+}
+
+enum QuestionType {
+  MULTIPLE_CHOICE
+  TRUE_FALSE
+  EXACT_ANSWER
+  NUMERICAL
+  KEYWORD_SHORT_ANSWER
+  DESCRIPTIVE
+  ORAL_RESPONSE
+}
+
+enum DifficultyLevel {
+  EASY
+  MEDIUM
+  HARD
+}
+
+enum StrategyType {
+  MULTIPLE_CHOICE
+  BOOLEAN
+  EXACT_MATCH
+  NUMERICAL
+  KEYWORD
+  MANUAL
+}
+
+enum ExamStatus {
+  DRAFT
+  SCHEDULED
+  ACTIVE
+  CLOSED
+  EVALUATED
+  PUBLISHED
+  CANCELLED
+}
+
+enum SessionStatus {
+  CREATED
+  IN_PROGRESS
+  SUBMITTED
+  EXPIRED
+  UNDER_REVIEW
+  EVALUATED
+}
+
+enum EvaluationStatus {
+  AUTO_EVALUATED
+  PENDING_REVIEW
+  MANUALLY_EVALUATED
+  OVERRIDDEN
+}
+
+model Department {
+  id        String    @id @default(uuid())
+  name      String    @unique
+  code      String    @unique
+  createdAt DateTime  @default(now()) @map("created_at")
+  updatedAt DateTime  @updatedAt @map("updated_at")
+  subjects  Subject[]
+  users     User[]
+
+  @@map("departments")
+}
+
+model User {
+  id                  String                  @id @default(uuid())
+  name                String
+  email               String                  @unique
+  passwordHash        String                  @map("password_hash")
+  role                Role
+  isActive            Boolean                 @default(true) @map("is_active")
+  departmentId        String?                 @map("department_id")
+  createdAt           DateTime                @default(now()) @map("created_at")
+  updatedAt           DateTime                @updatedAt @map("updated_at")
+
+  department          Department?             @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  facultyAssignments  FacultyAssignment[]
+  enrollments         Enrollment[]
+  createdQuestions    Question[]              @relation("QuestionCreator")
+  createdExams        Examination[]           @relation("ExamCreator")
+  examEnrollments     ExaminationEnrollment[]
+  examSessions        ExamSession[]
+  evaluationRevisions EvaluationRevision[]
+  refreshTokens       RefreshToken[]
+  auditLogs           AuditLog[]
+
+  @@index([role, isActive])
+  @@index([departmentId])
+  @@map("users")
+}
+
+model Subject {
+  id                 String              @id @default(uuid())
+  departmentId       String              @map("department_id")
+  name               String
+  code               String              @unique
+  createdAt          DateTime            @default(now()) @map("created_at")
+  updatedAt          DateTime            @updatedAt @map("updated_at")
+
+  department         Department          @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  facultyAssignments FacultyAssignment[]
+  enrollments        Enrollment[]
+  questions          Question[]
+  examinations       Examination[]
+
+  @@index([departmentId])
+  @@map("subjects")
+}
+
+model FacultyAssignment {
+  id        String   @id @default(uuid())
+  facultyId String   @map("faculty_id")
+  subjectId String   @map("subject_id")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  faculty   User     @relation(fields: [facultyId], references: [id], onDelete: Cascade)
+  subject   Subject  @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+
+  @@unique([facultyId, subjectId])
+  @@index([subjectId])
+  @@map("faculty_assignments")
+}
+
+model Enrollment {
+  id        String   @id @default(uuid())
+  studentId String   @map("student_id")
+  subjectId String   @map("subject_id")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  student   User     @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  subject   Subject  @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+
+  @@unique([studentId, subjectId])
+  @@index([subjectId])
+  @@map("enrollments")
+}
+
+model Question {
+  id               String            @id @default(uuid())
+  subjectId        String            @map("subject_id")
+  createdBy        String            @map("created_by")
+  topic            String
+  questionText     String            @map("question_text")
+  questionType     QuestionType      @map("question_type")
+  difficulty       DifficultyLevel
+  maximumMarks     Float             @default(2) @map("maximum_marks")
+  isActive         Boolean           @default(true) @map("is_active")
+  createdAt        DateTime          @default(now()) @map("created_at")
+  updatedAt        DateTime          @updatedAt @map("updated_at")
+
+  subject          Subject           @relation(fields: [subjectId], references: [id], onDelete: Restrict)
+  creator          User              @relation("QuestionCreator", fields: [createdBy], references: [id], onDelete: Restrict)
+  options          QuestionOption[]
+  evaluationRule   EvaluationRule?
+  sessionQuestions SessionQuestion[]
+
+  @@index([subjectId, isActive])
+  @@index([subjectId, difficulty, isActive])
+  @@index([subjectId, topic])
+  @@index([createdBy])
+  @@map("questions")
+}
+
+model QuestionOption {
+  id          String   @id @default(uuid())
+  questionId  String   @map("question_id")
+  label       String
+  optionText  String   @map("option_text")
+  isCorrect   Boolean  @default(false) @map("is_correct")
+  optionOrder Int      @map("option_order")
+
+  question    Question @relation(fields: [questionId], references: [id], onDelete: Cascade)
+
+  @@unique([questionId, optionOrder])
+  @@index([questionId])
+  @@map("question_options")
+}
+
+model EvaluationRule {
+  id            String       @id @default(uuid())
+  questionId    String       @unique @map("question_id")
+  strategyType  StrategyType @map("strategy_type")
+  configuration Json
+  createdAt     DateTime     @default(now()) @map("created_at")
+  updatedAt     DateTime     @updatedAt @map("updated_at")
+
+  question      Question     @relation(fields: [questionId], references: [id], onDelete: Cascade)
+
+  @@map("evaluation_rules")
+}
+
+model Examination {
+  id              String                  @id @default(uuid())
+  subjectId       String                  @map("subject_id")
+  createdBy       String                  @map("created_by")
+  title           String
+  description     String?
+  instructions    String?
+  startTime       DateTime                @map("start_time")
+  endTime         DateTime                @map("end_time")
+  duration        Int                     // Duration in minutes
+  questionCount   Int                     @default(5) @map("question_count")
+  maximumMarks    Float                   @default(10) @map("maximum_marks")
+  passingMarks    Float                   @default(4) @map("passing_marks")
+  maximumAttempts Int                     @default(1) @map("maximum_attempts")
+  status          ExamStatus              @default(DRAFT)
+  configuration   Json
+  publishedAt     DateTime?               @map("published_at")
+  createdAt       DateTime                @default(now()) @map("created_at")
+  updatedAt       DateTime                @updatedAt @map("updated_at")
+
+  subject         Subject                 @relation(fields: [subjectId], references: [id], onDelete: Restrict)
+  creator         User                    @relation("ExamCreator", fields: [createdBy], references: [id], onDelete: Restrict)
+  enrollments     ExaminationEnrollment[]
+  sessions        ExamSession[]
+
+  @@index([subjectId, status])
+  @@index([status, startTime, endTime])
+  @@index([createdBy])
+  @@map("examinations")
+}
+
+model ExaminationEnrollment {
+  id            String      @id @default(uuid())
+  examinationId String      @map("examination_id")
+  studentId     String      @map("student_id")
+  createdAt     DateTime    @default(now()) @map("created_at")
+
+  examination   Examination @relation(fields: [examinationId], references: [id], onDelete: Cascade)
+  student       User        @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@unique([examinationId, studentId])
+  @@index([studentId])
+  @@map("examination_enrollments")
+}
+
+model ExamSession {
+  id               String            @id @default(uuid())
+  examinationId    String            @map("examination_id")
+  studentId        String            @map("student_id")
+  attemptNumber    Int               @map("attempt_number")
+  startTime        DateTime          @default(now()) @map("start_time")
+  expiresAt        DateTime          @map("expires_at")
+  submittedAt      DateTime?         @map("submitted_at")
+  status           SessionStatus     @default(CREATED)
+  totalScore       Float?            @map("total_score")
+  version          Int               @default(1)
+  createdAt        DateTime          @default(now()) @map("created_at")
+  updatedAt        DateTime          @updatedAt @map("updated_at")
+
+  examination      Examination       @relation(fields: [examinationId], references: [id], onDelete: Restrict)
+  student          User              @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  sessionQuestions SessionQuestion[]
+
+  @@unique([examinationId, studentId, attemptNumber])
+  @@index([studentId, status])
+  @@index([examinationId, status])
+  @@index([status, expiresAt])
+  @@map("exam_sessions")
+}
+
+model SessionQuestion {
+  id                     String      @id @default(uuid())
+  sessionId              String      @map("session_id")
+  originalQuestionId     String      @map("original_question_id")
+  questionSnapshot       Json        @map("question_snapshot")
+  evaluationRuleSnapshot Json        @map("evaluation_rule_snapshot")
+  questionOrder          Int         @map("question_order")
+  maximumMarks           Float       @map("maximum_marks")
+
+  session                ExamSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  originalQuestion       Question    @relation(fields: [originalQuestionId], references: [id], onDelete: Restrict)
+  answer                 Answer?
+
+  @@unique([sessionId, originalQuestionId])
+  @@unique([sessionId, questionOrder])
+  @@index([sessionId])
+  @@map("session_questions")
+}
+
+model Answer {
+  id                   String            @id @default(uuid())
+  sessionQuestionId    String            @unique @map("session_question_id")
+  answerText           String?           @map("answer_text")
+  selectedOptionId     String?           @map("selected_option_id")
+  recordingReference   String?           @map("recording_reference")
+  recordingMimeType    String?           @map("recording_mime_type")
+  recordingSizeBytes   Int?              @map("recording_size_bytes")
+  recordingDurationSec Int?              @map("recording_duration_sec")
+  savedAt              DateTime          @default(now()) @map("saved_at")
+  version              Int               @default(1)
+
+  sessionQuestion      SessionQuestion   @relation(fields: [sessionQuestionId], references: [id], onDelete: Cascade)
+  evaluationResult     EvaluationResult?
+
+  @@map("answers")
+}
+
+model EvaluationResult {
+  id                   String               @id @default(uuid())
+  answerId             String               @unique @map("answer_id")
+  awardedMarks         Float                @map("awarded_marks")
+  maximumMarks         Float                @map("maximum_marks")
+  explanation          String
+  matchedRules         Json                 @map("matched_rules")
+  manualReviewRequired Boolean              @default(false) @map("manual_review_required")
+  evaluationStatus     EvaluationStatus     @map("evaluation_status")
+  evaluatedAt          DateTime             @default(now()) @map("evaluated_at")
+
+  answer               Answer               @relation(fields: [answerId], references: [id], onDelete: Cascade)
+  revisions            EvaluationRevision[]
+
+  @@index([evaluationStatus])
+  @@map("evaluation_results")
+}
+
+model EvaluationRevision {
+  id                 String           @id @default(uuid())
+  evaluationResultId String           @map("evaluation_result_id")
+  previousScore      Float            @map("previous_score")
+  updatedScore       Float            @map("updated_score")
+  modifiedBy         String           @map("modified_by")
+  reason             String
+  createdAt          DateTime         @default(now()) @map("created_at")
+
+  evaluationResult   EvaluationResult @relation(fields: [evaluationResultId], references: [id], onDelete: Cascade)
+  modifier           User             @relation(fields: [modifiedBy], references: [id], onDelete: Restrict)
+
+  @@index([evaluationResultId])
+  @@index([modifiedBy])
+  @@map("evaluation_revisions")
+}
+
+model RefreshToken {
+  id        String    @id @default(uuid())
+  userId    String    @map("user_id")
+  tokenHash String    @unique @map("token_hash")
+  expiresAt DateTime  @map("expires_at")
+  revokedAt DateTime? @map("revoked_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, revokedAt])
+  @@index([expiresAt])
+  @@map("refresh_tokens")
+}
+
+model AuditLog {
+  id         String   @id @default(uuid())
+  userId     String?  @map("user_id")
+  action     String
+  entityType String   @map("entity_type")
+  entityId   String?  @map("entity_id")
+  metadata   Json?
+  timestamp  DateTime @default(now())
+
+  user       User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId])
+  @@index([entityType, entityId])
+  @@index([action])
+  @@index([timestamp])
+  @@map("audit_logs")
+}
+
+model SystemSetting {
+  key         String   @id
+  value       Json
+  description String?
+  updatedBy   String?  @map("updated_by")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  @@map("system_settings")
+}

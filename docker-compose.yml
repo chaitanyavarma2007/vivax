@@ -1,0 +1,79 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: vivax-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-vivax_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-vivax_dev_password}
+      POSTGRES_DB: ${POSTGRES_DB:-vivax_db}
+    volumes:
+      - vivax_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-vivax_user} -d ${POSTGRES_DB:-vivax_db}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    # Database is kept internal to the Docker network by default.
+    # Uncomment below only if local host access is explicitly needed:
+    # ports:
+    #   - "127.0.0.1:5432:5432"
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: vivax-backend
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: 4000
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:8080}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-vivax_user}:${POSTGRES_PASSWORD:-vivax_dev_password}@postgres:5432/${POSTGRES_DB:-vivax_db}?schema=public
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:-dev_only_change_in_production_access_secret_key_32chars}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:-dev_only_change_in_production_refresh_secret_key_32chars}
+      JWT_ACCESS_EXPIRES_IN: ${JWT_ACCESS_EXPIRES_IN:-15m}
+      JWT_REFRESH_EXPIRES_IN: ${JWT_REFRESH_EXPIRES_IN:-7d}
+      BCRYPT_ROUNDS: ${BCRYPT_ROUNDS:-10}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      COOKIE_SAME_SITE: ${COOKIE_SAME_SITE:-lax}
+      UPLOAD_DIR: /app/uploads/recordings
+      MAX_RECORDING_BYTES: ${MAX_RECORDING_BYTES:-10485760}
+      MAX_RECORDING_SECONDS: ${MAX_RECORDING_SECONDS:-300}
+      SESSION_EXPIRATION_INTERVAL_MS: ${SESSION_EXPIRATION_INTERVAL_MS:-15000}
+    ports:
+      - "4000:4000"
+    volumes:
+      - vivax_recordings:/app/uploads/recordings
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:4000/api/v1/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-http://localhost:4000/api/v1}
+    container_name: vivax-frontend
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "8080:8080"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/healthz || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+
+volumes:
+  vivax_pgdata:
+  vivax_recordings:

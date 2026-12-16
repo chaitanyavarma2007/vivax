@@ -1,0 +1,32 @@
+# Dependencies
+node_modules/
+**/node_modules/
+
+# Build outputs
+dist/
+build/
+coverage/
+**/dist/
+**/build/
+**/coverage/
+*.tsbuildinfo
+
+# Environment variables
+.env
+.env.local
+.env.*.local
+!.env.example
+
+# Uploads & recordings
+uploads/
+recordings/
+backend/uploads/
+backend/recordings/
+
+# Logs & OS files
+logs/
+*.log
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
